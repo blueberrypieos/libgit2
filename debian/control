@@ -1,0 +1,32 @@
+Source: libgit2
+Section: community/libs
+Priority: optional
+Maintainer: Maxwell <maxwell@blueberrypieos.com>
+Build-Depends: pietoolchain-host (>= 0.3.5), pietoolchain-sdk (>= 0.3.6),
+ cmake:native, ninja-build:native, libiconv-dev (>= 115.120.2+ds2-2),
+ openssl-dev (>= 3.5.9+ds1-2), pcre2-dev (>= 21+ds1-3),
+ zlib-dev (>= 1.4+ds1-1)
+Standards-Version: 4.7.4
+Homepage: https://libgit2.org/
+Vcs-Git: https://github.com/blueberrypieos/libgit2.git -b blueberry-pie-os/latest
+Vcs-Browser: https://github.com/blueberrypieos/libgit2
+Rules-Requires-Root: no
+
+Package: libgit2-1.9
+Architecture: darwin-arm64
+Depends: libiconv (>= 115.120.2+ds2-2), libsystem (>= 1356-3),
+ openssl (>= 3.5.9+ds1-2), pcre2 (>= 21+ds1-3), zlib (>= 1.4+ds1-1)
+Recommends: ca-certificates, openssh
+Description: Git library
+ A library with Git's core functions: it reads and writes repositories, and
+ fetches and pushes over HTTPS and SSH. For SSH it runs the ssh program.
+
+Package: libgit2-dev
+Section: community/libdevel
+Architecture: darwin-arm64
+Depends: libgit2-1.9 (= ${binary:Version}), libiconv-dev (>= 115.120.2+ds2-2),
+ openssl-dev (>= 3.5.9+ds1-2), pcre2-dev (>= 21+ds1-3),
+ zlib-dev (>= 1.4+ds1-1)
+Description: Git library: development files
+ Headers, the pkg-config file and the CMake package configuration for
+ libgit2.

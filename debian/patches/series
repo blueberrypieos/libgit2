@@ -1,0 +1,6 @@
+0001-openssl-dynamic-header.patch
+0002-process-status-and-wait.patch
+0003-process-pipes.patch
+0004-ssh-command.patch
+0005-ssh-partial-write.patch
+0006-http-auth-schemes.patch

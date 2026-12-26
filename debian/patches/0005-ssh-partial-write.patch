@@ -1,0 +1,24 @@
+Description: Go on after a partial write to the ssh program
+ The next write began at the start of the data again.
+Author: The Blueberry Pie OS Authors
+Forwarded: no
+Last-Update: 2026-12-24
+---
+--- a/src/libgit2/transports/ssh_exec.c
++++ b/src/libgit2/transports/ssh_exec.c
+@@ -6,6 +6,7 @@
+  *
+  * Modified 2026-12-24: closing a connection waits up to one second for the ssh program.
+  * Modified 2026-12-24: the ssh command is chosen as in git, also for a remote without a repository.
++ * Modified 2026-12-24: a partial write goes on where it ended.
+  */
+ 
+ #include "ssh_exec.h"
+@@ -82,6 +83,7 @@
+ 		if ((ret = git_process_write(transport->process, buffer, len)) < 0)
+ 			return (int)ret;
+ 
++		buffer += ret;
+ 		len -= ret;
+ 	}
+ 

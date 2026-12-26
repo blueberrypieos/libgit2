@@ -1,0 +1,2 @@
+# CMake lists the header. The build opens it only for GIT_OPENSSL_DYNAMIC.
+src/libgit2/streams/openssl_dynamic.h

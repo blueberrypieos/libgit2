@@ -1,0 +1,28 @@
+Description: Choose among the HTTP login schemes that are built in
+ A server that offers NTLM and Basic was refused when NTLM is off, because
+ NTLM is first in the list.
+Author: The Blueberry Pie OS Authors
+Forwarded: no
+Last-Update: 2026-12-24
+---
+--- a/src/libgit2/transports/httpclient.c
++++ b/src/libgit2/transports/httpclient.c
+@@ -3,6 +3,8 @@
+  *
+  * This file is part of libgit2, distributed under the GNU GPL v2 with
+  * a Linking Exception. For full terms see the included COPYING file.
++ *
++ * Modified 2026-12-24: the list of login schemes has NTLM when it is built in.
+  */
+ 
+ #include "common.h"
+@@ -25,7 +27,9 @@
+ 
+ static git_http_auth_scheme auth_schemes[] = {
+ 	{ GIT_HTTP_AUTH_NEGOTIATE, "Negotiate", GIT_CREDENTIAL_DEFAULT, git_http_auth_negotiate },
++#if defined(GIT_NTLM) || defined(GIT_WIN32)
+ 	{ GIT_HTTP_AUTH_NTLM, "NTLM", GIT_CREDENTIAL_USERPASS_PLAINTEXT, git_http_auth_ntlm },
++#endif
+ 	{ GIT_HTTP_AUTH_BASIC, "Basic", GIT_CREDENTIAL_USERPASS_PLAINTEXT, git_http_auth_basic },
+ };
+ 

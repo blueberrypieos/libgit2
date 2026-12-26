@@ -1,0 +1,84 @@
+Description: Read openssl_dynamic.h for GIT_OPENSSL_DYNAMIC
+ The header declares the OpenSSL functions that this mode looks up at run
+ time. The mode's own code is under the same condition.
+Author: The Blueberry Pie OS Authors
+Forwarded: no
+Last-Update: 2026-12-24
+---
+--- a/src/libgit2/streams/openssl.c
++++ b/src/libgit2/streams/openssl.c
+@@ -3,11 +3,15 @@
+  *
+  * This file is part of libgit2, distributed under the GNU GPL v2 with
+  * a Linking Exception. For full terms see the included COPYING file.
++ *
++ * Modified 2026-12-24: openssl_dynamic.h is read for GIT_OPENSSL_DYNAMIC.
+  */
+ 
+ #include "streams/openssl.h"
+ #include "streams/openssl_legacy.h"
+-#include "streams/openssl_dynamic.h"
++#ifdef GIT_OPENSSL_DYNAMIC
++# include "streams/openssl_dynamic.h"
++#endif
+ 
+ #ifdef GIT_OPENSSL
+ 
+--- a/src/libgit2/streams/openssl.h
++++ b/src/libgit2/streams/openssl.h
+@@ -3,13 +3,17 @@
+  *
+  * This file is part of libgit2, distributed under the GNU GPL v2 with
+  * a Linking Exception. For full terms see the included COPYING file.
++ *
++ * Modified 2026-12-24: openssl_dynamic.h is read for GIT_OPENSSL_DYNAMIC.
+  */
+ #ifndef INCLUDE_streams_openssl_h__
+ #define INCLUDE_streams_openssl_h__
+ 
+ #include "common.h"
+ #include "streams/openssl_legacy.h"
+-#include "streams/openssl_dynamic.h"
++#ifdef GIT_OPENSSL_DYNAMIC
++# include "streams/openssl_dynamic.h"
++#endif
+ 
+ #include "git2/sys/stream.h"
+ 
+--- a/src/libgit2/streams/openssl_legacy.h
++++ b/src/libgit2/streams/openssl_legacy.h
+@@ -3,11 +3,15 @@
+  *
+  * This file is part of libgit2, distributed under the GNU GPL v2 with
+  * a Linking Exception. For full terms see the included COPYING file.
++ *
++ * Modified 2026-12-24: openssl_dynamic.h is read for GIT_OPENSSL_DYNAMIC.
+  */
+ #ifndef INCLUDE_streams_openssl_legacy_h__
+ #define INCLUDE_streams_openssl_legacy_h__
+ 
+-#include "streams/openssl_dynamic.h"
++#ifdef GIT_OPENSSL_DYNAMIC
++# include "streams/openssl_dynamic.h"
++#endif
+ 
+ #if defined(GIT_OPENSSL) && !defined(GIT_OPENSSL_DYNAMIC)
+ # include <openssl/ssl.h>
+--- a/src/libgit2/streams/openssl_dynamic.c
++++ b/src/libgit2/streams/openssl_dynamic.c
+@@ -3,10 +3,14 @@
+  *
+  * This file is part of libgit2, distributed under the GNU GPL v2 with
+  * a Linking Exception. For full terms see the included COPYING file.
++ *
++ * Modified 2026-12-24: openssl_dynamic.h is read for GIT_OPENSSL_DYNAMIC.
+  */
+ 
+ #include "streams/openssl.h"
+-#include "streams/openssl_dynamic.h"
++#ifdef GIT_OPENSSL_DYNAMIC
++# include "streams/openssl_dynamic.h"
++#endif
+ 
+ #if defined(GIT_OPENSSL) && defined(GIT_OPENSSL_DYNAMIC)
+ 

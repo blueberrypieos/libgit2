@@ -1,0 +1,159 @@
+Description: Keep the pipes of a child apart from other children and threads
+ Two children at a time each got the other's pipe, so the first one did not
+ see the end of its input. All pipe ends are closed on exec now, and one
+ child is started at a time. The child leaves with _exit when it cannot
+ start the program. The pipe to the child is marked with F_SETNOSIGPIPE, so
+ that a write to an ended child returns an error.
+Author: The Blueberry Pie OS Authors
+Forwarded: no
+Last-Update: 2026-12-24
+---
+--- a/src/util/unix/process.c
++++ b/src/util/unix/process.c
+@@ -5,6 +5,7 @@
+  * a Linking Exception. For full terms see the included COPYING file.
+  *
+  * Modified 2026-12-24: the status pipe is closed, a failed child is waited for by its number, and interrupted calls are repeated.
++ * Modified 2026-12-24: one child is started at a time, its pipes are closed on exec, the pipe to it has F_SETNOSIGPIPE, and a failed child leaves with _exit.
+  */
+ 
+ #include <stdio.h>
+@@ -347,17 +348,50 @@
+ 	return error;
+ }
+ 
++#ifdef GIT_THREADS
++static pthread_mutex_t start_mutex = PTHREAD_MUTEX_INITIALIZER;
++# define start_lock() pthread_mutex_lock(&start_mutex)
++# define start_unlock() pthread_mutex_unlock(&start_mutex)
++#else
++# define start_lock()
++# define start_unlock()
++#endif
++
++static int close_on_exec(int fd, bool on)
++{
++	int flags;
++
++	if (fd < 0)
++		return 0;
++
++	if ((flags = fcntl(fd, F_GETFD)) < 0)
++		return -1;
++
++	flags = on ? (flags | FD_CLOEXEC) : (flags & ~FD_CLOEXEC);
++	return fcntl(fd, F_SETFD, flags);
++}
++
++static int child_fd(int fd, int standard_fd)
++{
++	return (fd == standard_fd) ? close_on_exec(fd, false) : dup2(fd, standard_fd);
++}
++
+ int git_process_start(git_process *process)
+ {
+ 	int in[2] = { -1, -1 }, out[2] = { -1, -1 },
+ 	    err[2] = { -1, -1 }, status[2] = { -1, -1 };
+-	int fdflags, state, error;
++	int state, error;
++	bool locked = false;
+ 	pid_t pid;
+ 
+ 	/* Locate the path (unless we're letting the shell do it for us) */
+ 	if ((error = resolve_path(process)) < 0)
+ 		goto on_error;
+ 
++	/* Another child must not get the pipes before they are closed on exec */
++	start_lock();
++	locked = true;
++
+ 	/* Set up the pipes to read from/write to the process */
+ 	if ((process->capture_in && pipe(in) < 0) ||
+ 	    (process->capture_out && pipe(out) < 0) ||
+@@ -368,13 +402,29 @@
+ 
+ 	/* Set up a self-pipe for status from the forked process. */
+ 	if (pipe(status) < 0 ||
+-	    (fdflags = fcntl(status[1], F_GETFD)) < 0 ||
+-	    fcntl(status[1], F_SETFD, fdflags | FD_CLOEXEC) < 0) {
++	    close_on_exec(in[0], true) < 0 || close_on_exec(in[1], true) < 0 ||
++	    close_on_exec(out[0], true) < 0 || close_on_exec(out[1], true) < 0 ||
++	    close_on_exec(err[0], true) < 0 || close_on_exec(err[1], true) < 0 ||
++	    close_on_exec(status[0], true) < 0 || close_on_exec(status[1], true) < 0) {
+ 		git_error_set(GIT_ERROR_OS, "could not create pipe");
+ 		goto on_error;
+ 	}
+ 
+-	switch (pid = fork()) {
++#ifdef F_SETNOSIGPIPE
++	if (process->capture_in && fcntl(in[1], F_SETNOSIGPIPE, 1) < 0) {
++		git_error_set(GIT_ERROR_OS, "could not configure pipe");
++		goto on_error;
++	}
++#endif
++
++	pid = fork();
++
++	if (pid != 0) {
++		start_unlock();
++		locked = false;
++	}
++
++	switch (pid) {
+ 	case -1:
+ 		git_error_set(GIT_ERROR_OS, "could not fork");
+ 		goto on_error;
+@@ -384,24 +434,25 @@
+ 		/* Close the opposing side of the pipes */
+ 		CLOSE_FD(status[0]);
+ 
+-		if (process->capture_in) {
++		if (process->capture_in)
+ 			CLOSE_FD(in[1]);
+-			dup2(in[0],  STDIN_FILENO);
+-		}
+ 
+-		if (process->capture_out) {
++		if (process->capture_out)
+ 			CLOSE_FD(out[0]);
+-			dup2(out[1], STDOUT_FILENO);
+-		}
+ 
+-		if (process->capture_err) {
++		if (process->capture_err)
+ 			CLOSE_FD(err[0]);
+-			dup2(err[1], STDERR_FILENO);
++
++		if ((process->capture_in && child_fd(in[0], STDIN_FILENO) < 0) ||
++		    (process->capture_out && child_fd(out[1], STDOUT_FILENO) < 0) ||
++		    (process->capture_err && child_fd(err[1], STDERR_FILENO) < 0)) {
++			write_status(status[1], "dup2", -1, errno);
++			_exit(0);
+ 		}
+ 
+ 		if (process->cwd && (error = chdir(process->cwd)) < 0) {
+ 			write_status(status[1], "chdir", error, errno);
+-			exit(0);
++			_exit(0);
+ 		}
+ 
+ 		/*
+@@ -414,7 +465,7 @@
+ 			       process->env);
+ 
+ 		write_status(status[1], "execve", error, errno);
+-		exit(0);
++		_exit(0);
+ 
+ 	/* Parent: make sure the child process exec'd correctly. */
+ 	default:
+@@ -450,6 +501,9 @@
+ 	}
+ 
+ on_error:
++	if (locked)
++		start_unlock();
++
+ 	CLOSE_FD(in[0]);     CLOSE_FD(in[1]);
+ 	CLOSE_FD(out[0]);    CLOSE_FD(out[1]);
+ 	CLOSE_FD(err[0]);    CLOSE_FD(err[1]);

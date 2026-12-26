@@ -1,0 +1,50 @@
+Description: Choose the ssh command as git does
+ The order is GIT_SSH_COMMAND, core.sshCommand, GIT_SSH and ssh. The first
+ two run with the shell and can have arguments, such as "ssh -i key". A
+ remote that belongs to no repository has no configuration to read.
+Author: The Blueberry Pie OS Authors
+Forwarded: no
+Last-Update: 2026-12-24
+---
+--- a/src/libgit2/transports/ssh_exec.c
++++ b/src/libgit2/transports/ssh_exec.c
+@@ -5,6 +5,7 @@
+  * a Linking Exception. For full terms see the included COPYING file.
+  *
+  * Modified 2026-12-24: closing a connection waits up to one second for the ssh program.
++ * Modified 2026-12-24: the ssh command is chosen as in git, also for a remote without a repository.
+  */
+ 
+ #include "ssh_exec.h"
+@@ -134,7 +135,7 @@
+ {
+ 	git_remote *remote = ((transport_smart *)transport->owner)->owner;
+ 	git_repository *repo = remote->repo;
+-	git_config *cfg;
++	git_config *cfg = NULL;
+ 	git_str ssh_cmd = GIT_STR_INIT, url_and_host = GIT_STR_INIT,
+ 		remote_cmd = GIT_STR_INIT;
+ 	const char *default_ssh_cmd = "ssh";
+@@ -156,18 +157,18 @@
+ 		return -1;
+ 	}
+ 
+-	if ((error = git_repository_config_snapshot(&cfg, repo)) < 0)
++	if (repo && (error = git_repository_config_snapshot(&cfg, repo)) < 0)
+ 		return error;
+ 
+ 	if ((error = git__getenv(&ssh_cmd, "GIT_SSH_COMMAND")) == 0)
+ 		*use_shell = true;
+ 	else if (error != GIT_ENOTFOUND)
+ 		goto done;
+-	else if ((error = git__getenv(&ssh_cmd, "GIT_SSH")) == 0)
+-		*use_shell = false;
++	else if (cfg && (error = git_config__get_string_buf(&ssh_cmd, cfg, "core.sshcommand")) == 0)
++		*use_shell = true;
+ 	else if (error != GIT_ENOTFOUND)
+ 		goto done;
+-	else if ((error = git_config__get_string_buf(&ssh_cmd, cfg, "core.sshcommand")) < 0 && error != GIT_ENOTFOUND)
++	else if ((error = git__getenv(&ssh_cmd, "GIT_SSH")) < 0 && error != GIT_ENOTFOUND)
+ 		goto done;
+ 
+ 	git_error_clear();
