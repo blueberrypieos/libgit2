@@ -1,24 +1,25 @@
 Description: Keep the pipes of a child apart from other children and threads
  Two children at a time each got the other's pipe, so the first one did not
  see the end of its input. All pipe ends are closed on exec now, and one
- child is started at a time. The child leaves with _exit when it cannot
- start the program. The pipe to the child is marked with F_SETNOSIGPIPE, so
+ child is started at a time. The ends that the child uses are above the
+ standard descriptors. The child leaves with _exit when it cannot start the
+ program. The pipe to the child is marked with F_SETNOSIGPIPE, so
  that a write to an ended child returns an error.
 Author: The Blueberry Pie OS Authors
 Forwarded: no
-Last-Update: 2026-12-24
+Last-Update: 2026-12-27
 ---
 --- a/src/util/unix/process.c
 +++ b/src/util/unix/process.c
 @@ -5,6 +5,7 @@
   * a Linking Exception. For full terms see the included COPYING file.
   *
-  * Modified 2026-12-24: the status pipe is closed, a failed child is waited for by its number, and interrupted calls are repeated.
-+ * Modified 2026-12-24: one child is started at a time, its pipes are closed on exec, the pipe to it has F_SETNOSIGPIPE, and a failed child leaves with _exit.
+  * Modified 2026-12-27: the status pipe is closed, a failed child is waited for by its number, and interrupted calls are repeated.
++ * Modified 2026-12-27: one child is started at a time, its pipes are closed on exec, the pipe to it has F_SETNOSIGPIPE, and a failed child leaves with _exit.
   */
  
  #include <stdio.h>
-@@ -347,17 +348,50 @@
+@@ -347,17 +348,60 @@
  	return error;
  }
  
@@ -31,7 +32,7 @@ Last-Update: 2026-12-24
 +# define start_unlock()
 +#endif
 +
-+static int close_on_exec(int fd, bool on)
++static int close_on_exec(int fd)
 +{
 +	int flags;
 +
@@ -41,13 +42,23 @@ Last-Update: 2026-12-24
 +	if ((flags = fcntl(fd, F_GETFD)) < 0)
 +		return -1;
 +
-+	flags = on ? (flags | FD_CLOEXEC) : (flags & ~FD_CLOEXEC);
-+	return fcntl(fd, F_SETFD, flags);
++	return fcntl(fd, F_SETFD, flags | FD_CLOEXEC);
 +}
 +
-+static int child_fd(int fd, int standard_fd)
++/* The child's ends stay clear of the descriptors that it replaces */
++static int above_standard(int *fd)
 +{
-+	return (fd == standard_fd) ? close_on_exec(fd, false) : dup2(fd, standard_fd);
++	int moved;
++
++	if (*fd < 0 || *fd > STDERR_FILENO)
++		return 0;
++
++	if ((moved = fcntl(*fd, F_DUPFD_CLOEXEC, STDERR_FILENO + 1)) < 0)
++		return -1;
++
++	close(*fd);
++	*fd = moved;
++	return 0;
 +}
 +
  int git_process_start(git_process *process)
@@ -70,16 +81,18 @@ Last-Update: 2026-12-24
  	/* Set up the pipes to read from/write to the process */
  	if ((process->capture_in && pipe(in) < 0) ||
  	    (process->capture_out && pipe(out) < 0) ||
-@@ -368,13 +402,29 @@
+@@ -368,13 +412,31 @@
  
  	/* Set up a self-pipe for status from the forked process. */
  	if (pipe(status) < 0 ||
 -	    (fdflags = fcntl(status[1], F_GETFD)) < 0 ||
 -	    fcntl(status[1], F_SETFD, fdflags | FD_CLOEXEC) < 0) {
-+	    close_on_exec(in[0], true) < 0 || close_on_exec(in[1], true) < 0 ||
-+	    close_on_exec(out[0], true) < 0 || close_on_exec(out[1], true) < 0 ||
-+	    close_on_exec(err[0], true) < 0 || close_on_exec(err[1], true) < 0 ||
-+	    close_on_exec(status[0], true) < 0 || close_on_exec(status[1], true) < 0) {
++	    close_on_exec(in[0]) < 0 || close_on_exec(in[1]) < 0 ||
++	    close_on_exec(out[0]) < 0 || close_on_exec(out[1]) < 0 ||
++	    close_on_exec(err[0]) < 0 || close_on_exec(err[1]) < 0 ||
++	    close_on_exec(status[0]) < 0 || close_on_exec(status[1]) < 0 ||
++	    above_standard(&in[0]) < 0 || above_standard(&out[1]) < 0 ||
++	    above_standard(&err[1]) < 0 || above_standard(&status[1]) < 0) {
  		git_error_set(GIT_ERROR_OS, "could not create pipe");
  		goto on_error;
  	}
@@ -103,7 +116,7 @@ Last-Update: 2026-12-24
  	case -1:
  		git_error_set(GIT_ERROR_OS, "could not fork");
  		goto on_error;
-@@ -384,24 +434,25 @@
+@@ -384,24 +446,25 @@
  		/* Close the opposing side of the pipes */
  		CLOSE_FD(status[0]);
  
@@ -124,9 +137,9 @@ Last-Update: 2026-12-24
  			CLOSE_FD(err[0]);
 -			dup2(err[1], STDERR_FILENO);
 +
-+		if ((process->capture_in && child_fd(in[0], STDIN_FILENO) < 0) ||
-+		    (process->capture_out && child_fd(out[1], STDOUT_FILENO) < 0) ||
-+		    (process->capture_err && child_fd(err[1], STDERR_FILENO) < 0)) {
++		if ((process->capture_in && dup2(in[0], STDIN_FILENO) < 0) ||
++		    (process->capture_out && dup2(out[1], STDOUT_FILENO) < 0) ||
++		    (process->capture_err && dup2(err[1], STDERR_FILENO) < 0)) {
 +			write_status(status[1], "dup2", -1, errno);
 +			_exit(0);
  		}
@@ -138,7 +151,7 @@ Last-Update: 2026-12-24
  		}
  
  		/*
-@@ -414,7 +465,7 @@
+@@ -414,7 +477,7 @@
  			       process->env);
  
  		write_status(status[1], "execve", error, errno);
@@ -147,13 +160,14 @@ Last-Update: 2026-12-24
  
  	/* Parent: make sure the child process exec'd correctly. */
  	default:
-@@ -450,6 +501,9 @@
- 	}
- 
- on_error:
+@@ -454,6 +517,10 @@
+ 	CLOSE_FD(out[0]);    CLOSE_FD(out[1]);
+ 	CLOSE_FD(err[0]);    CLOSE_FD(err[1]);
+ 	CLOSE_FD(status[0]); CLOSE_FD(status[1]);
++
 +	if (locked)
 +		start_unlock();
 +
- 	CLOSE_FD(in[0]);     CLOSE_FD(in[1]);
- 	CLOSE_FD(out[0]);    CLOSE_FD(out[1]);
- 	CLOSE_FD(err[0]);    CLOSE_FD(err[1]);
+ 	return -1;
+ }
+ 

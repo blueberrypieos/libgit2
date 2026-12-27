@@ -6,7 +6,7 @@ Description: Close the status pipe and wait for the ssh program
  to one second, because a shared ssh connection can stay for another user.
 Author: The Blueberry Pie OS Authors
 Forwarded: no
-Last-Update: 2026-12-24
+Last-Update: 2026-12-27
 ---
 --- a/src/util/unix/process.c
 +++ b/src/util/unix/process.c
@@ -15,7 +15,7 @@ Last-Update: 2026-12-24
   * This file is part of libgit2, distributed under the GNU GPL v2 with
   * a Linking Exception. For full terms see the included COPYING file.
 + *
-+ * Modified 2026-12-24: the status pipe is closed, a failed child is waited for by its number, and interrupted calls are repeated.
++ * Modified 2026-12-27: the status pipe is closed, a failed child is waited for by its number, and interrupted calls are repeated.
   */
  
  #include <stdio.h>
@@ -98,7 +98,7 @@ Last-Update: 2026-12-24
   * This file is part of libgit2, distributed under the GNU GPL v2 with
   * a Linking Exception. For full terms see the included COPYING file.
 + *
-+ * Modified 2026-12-24: closing a connection waits up to one second for the ssh program.
++ * Modified 2026-12-27: closing a connection waits up to one second for the ssh program.
   */
  
  #include "ssh_exec.h"
@@ -131,10 +131,10 @@ Last-Update: 2026-12-24
 +	if (git_process_id(&pid, process) < 0)
 +		return;
 +
-+	for (i = 0; i < 100; i++) {
++	for (i = 0; ; i++) {
 +		ret = waitpid(pid, &state, WNOHANG);
 +
-+		if (ret > 0 || (ret < 0 && errno != EINTR))
++		if (ret > 0 || (ret < 0 && errno != EINTR) || i == 100)
 +			return;
 +
 +		usleep(10000);
